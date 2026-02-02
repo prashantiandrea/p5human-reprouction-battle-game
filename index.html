@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>P5 Science Class Battle (v6)</title>
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@300;400;500;600;700&family=Comic+Neue:wght@700&display=swap" rel="stylesheet">
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Firebase SDKs -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, doc, setDoc, onSnapshot, updateDoc, getDocs, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Expose Firebase to global scope for React
+        window.firebaseApp = { initializeApp, getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken, getFirestore, collection, doc, setDoc, onSnapshot, updateDoc, getDocs, query, orderBy, limit };
+    </script>
+
+    <style>
+        body {
+            font-family: 'Fredoka', sans-serif;
+            background-color: #f0fdf4;
+            /* Fun Science Background Pattern */
+            background-image: radial-gradient(#86efac 2px, transparent 2px), radial-gradient(#86efac 2px, transparent 2px);
+            background-size: 32px 32px;
+            background-position: 0 0, 16px 16px;
+            overflow-x: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .comic-font { font-family: 'Comic Neue', cursive; }
+        
+        .card-anim { animation: popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        @keyframes popIn { from { opacity: 0; transform: scale(0.9) translateY(20px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+        
+        /* Floating Animation for Mascots */
+        .float-anim { animation: float 3s ease-in-out infinite; }
+        @keyframes float { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-10px); } }
+
+        /* ATTACK EFFECTS */
+        .shake-screen { animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both infinite; }
+        @keyframes shake { 
+            10%, 90% { transform: translate3d(-2px, 0, 0) rotate(-1deg); } 
+            20%, 80% { transform: translate3d(4px, 0, 0) rotate(2deg); } 
+            30%, 50%, 70% { transform: translate3d(-8px, 0, 0) rotate(-2deg); } 
+            40%, 60% { transform: translate3d(8px, 0, 0) rotate(1deg); } 
+        }
+        .blur-screen { filter: blur(8px); pointer-events: none; transition: filter 0.3s; }
+        .frozen-overlay {
+            background: rgba(147, 197, 253, 0.85);
+            backdrop-filter: blur(4px);
+            border: 8px solid #60a5fa;
+            border-radius: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+        
+        // --- MASCOTS (SVG Components) ---
+        const Mascots = {
+            Cellie: () => (
+                <svg className="w-32 h-32 float-anim" viewBox="0 0 200 200">
+                    <path d="M40,100 Q40,40 100,40 T160,100 Q160,160 100,160 T40,100" fill="#a3e635" stroke="#4d7c0f" strokeWidth="5"/>
+                    <circle cx="80" cy="90" r="10" fill="white" />
+                    <circle cx="120" cy="90" r="10" fill="white" />
+                    <circle cx="80" cy="90" r="3" fill="black" />
+                    <circle cx="120" cy="90" r="3" fill="black" />
+                    <path d="M90,120 Q100,130 110,120" fill="none" stroke="black" strokeWidth="3" strokeLinecap="round" />
+                    <circle cx="100" cy="100" r="40" fill="rgba(255,255,255,0.3)" />
+                </svg>
+            ),
+            RoboDoc: () => (
+                <svg className="w-32 h-32 float-anim" viewBox="0 0 200 200">
+                    <rect x="50" y="50" width="100" height="80" rx="10" fill="#60a5fa" stroke="#1e40af" strokeWidth="5" />
+                    <circle cx="75" cy="80" r="15" fill="white" stroke="#1e40af" strokeWidth="3" />
+                    <circle cx="125" cy="80" r="15" fill="white" stroke="#1e40af" strokeWidth="3" />
+                    <circle cx="75" cy="80" r="5" fill="#1e40af" />
+                    <circle cx="125" cy="80" r="5" fill="#1e40af" />
+                    <rect x="80" y="110" width="40" height="10" rx="5" fill="#cbd5e1" />
+                    <path d="M50,90 L30,110 L20,100" fill="none" stroke="#1e40af" strokeWidth="5" strokeLinecap="round" />
+                    <path d="M150,90 L170,110 L180,100" fill="none" stroke="#1e40af" strokeWidth="5" strokeLinecap="round" />
+                    <rect x="95" y="20" width="10" height="30" fill="#1e40af" />
+                    <circle cx="100" cy="20" r="8" fill="red" />
+                </svg>
+            ),
+            DetectiveZoom: () => (
+                <svg className="w-32 h-32 float-anim" viewBox="0 0 200 200">
+                    <circle cx="100" cy="100" r="60" fill="none" stroke="#475569" strokeWidth="10" />
+                    <rect x="150" y="140" width="20" height="60" transform="rotate(-45 150 140)" fill="#94a3b8" />
+                    <circle cx="100" cy="100" r="50" fill="#e2e8f0" opacity="0.5" />
+                    {/* Face inside lens */}
+                    <circle cx="85" cy="90" r="5" fill="black" />
+                    <circle cx="115" cy="90" r="5" fill="black" />
+                    <path d="M90,110 Q100,120 110,110" fill="none" stroke="black" strokeWidth="2" />
+                    {/* Hat */}
+                    <path d="M50,60 Q100,20 150,60" fill="#d97706" />
+                    <rect x="70" y="40" width="60" height="20" fill="#d97706" />
+                </svg>
+            ),
+            Helix: () => (
+                <svg className="w-32 h-32 float-anim" viewBox="0 0 200 200">
+                    <path d="M70,40 Q130,70 70,100 T70,160" fill="none" stroke="#f472b6" strokeWidth="15" strokeLinecap="round" />
+                    <path d="M130,40 Q70,70 130,100 T130,160" fill="none" stroke="#c084fc" strokeWidth="15" strokeLinecap="round" />
+                    <line x1="80" y1="55" x2="120" y2="55" stroke="#cbd5e1" strokeWidth="5" />
+                    <line x1="90" y1="85" x2="110" y2="85" stroke="#cbd5e1" strokeWidth="5" />
+                    <line x1="80" y1="115" x2="120" y2="115" stroke="#cbd5e1" strokeWidth="5" />
+                    <line x1="90" y1="145" x2="110" y2="145" stroke="#cbd5e1" strokeWidth="5" />
+                    {/* Face */}
+                    <circle cx="100" cy="40" r="25" fill="#fef08a" />
+                    <circle cx="90" cy="35" r="3" fill="black" />
+                    <circle cx="110" cy="35" r="3" fill="black" />
+                    <path d="M95,45 Q100,50 105,45" fill="none" stroke="black" strokeWidth="2" />
+                </svg>
+            )
+        };
+
+        // --- GAME DATA ---
+        const gameData = [
+            {
+                id: 1,
+                name: "Cell Scout",
+                mascot: <Mascots.Cellie />,
+                mascotName: "Cellie",
+                theme: "green",
+                color: "bg-green-500",
+                questions: [
+                    { q: "What is the basic building block of all living things?", options: ["Bone", "Muscle", "Cell", "Skin"], ans: 2, explanation: "Cells are the basic building blocks of life." },
+                    { q: "Which instrument is needed to see most cells?", options: ["Telescope", "Magnifying Glass", "Microscope", "Periscope"], ans: 2, explanation: "Cells are very small. We need a microscope." },
+                    { q: "Which of these is a Unicellular (one-celled) organism?", options: ["Cat", "Amoeba", "Mushroom", "Bean Plant"], ans: 1, explanation: "Amoeba and bacteria are unicellular." },
+                    { q: "Cells of the same kind group together to form ________.", options: ["Organs", "Systems", "Tissues", "Bones"], ans: 2, explanation: "Cells -> Tissues -> Organs -> Systems." },
+                    { q: "Living things reproduce to ensure the ________ of their own kind.", options: ["Extinction", "Growth", "Continuity", "Strength"], ans: 2, explanation: "Reproduction ensures continuity of their own kind." }
+                ]
+            },
+            {
+                id: 2,
+                name: "Anatomy Academy",
+                mascot: <Mascots.RoboDoc />,
+                mascotName: "Robo-Doc",
+                theme: "blue",
+                color: "bg-blue-500",
+                questions: [
+                    { type: "spelling", q: "The part of the male reproductive system which produce sperm is called the...", ans: "testes", explanation: "The testes produce sperm." },
+                    { type: "dragdrop", q: "The part of the female reproductive system where the fertilised egg develops is the ", options: ["Stomach", "Womb", "Liver"], ans: "Womb", explanation: "The baby develops in the Womb." },
+                    { type: "spelling", q: "The part of the female reproductive system which produce the female egg is called the...", ans: "ovary", explanation: "The ovary produces the eggs." },
+                    { type: "dragdrop", q: "The male reproductive cell in humans is called the ", options: ["Egg", "Seed", "Sperm"], ans: "Sperm", explanation: "Sperm is the male reproductive cell." }
+                ]
+            },
+            {
+                id: 3,
+                name: "Myth Busters",
+                mascot: <Mascots.DetectiveZoom />,
+                mascotName: "Detective Zoom",
+                theme: "amber",
+                color: "bg-amber-500",
+                questions: [
+                    { type: "truefalse", q: "Babies develop in the stomach.", options: ["True", "False"], ans: 1, explanation: "False! The stomach digests food. Babies develop in the WOMB." },
+                    { type: "truefalse", q: "Only one sperm is needed to fertilise the egg.", options: ["True", "False"], ans: 0, explanation: "True! Only ONE sperm fuses with the egg." },
+                    { type: "truefalse", q: "The foetus eats through its mouth while in the womb.", options: ["True", "False"], ans: 1, explanation: "False! It gets nutrients via the UMBILICAL CORD." }
+                ]
+            },
+            {
+                id: 4,
+                name: "Heredity Lab",
+                mascot: <Mascots.Helix />,
+                mascotName: "Helix",
+                theme: "purple",
+                color: "bg-purple-500",
+                questions: [
+                    { q: "What is 'Fertilisation'?", options: ["Birth", "Sperm fuses with Egg", "Cell Division", "Growth"], ans: 1, explanation: "Fertilisation is the fusion of sperm and egg." },
+                    { q: "Heredity is the transfer of genetic info from parent to young.", options: ["True", "False"], type:"truefalse", ans: 0, explanation: "True. Traits are passed down." },
+                    { q: "How many eggs does a female usually produce each month?", options: ["One", "Ten", "Hundreds", "Zero"], ans: 0, explanation: "Usually one egg per month." },
+                    { q: "A family tree helps us trace characteristics (like eye colour) passed down from grandparents to parents.", options: ["True", "False"], type:"truefalse", ans: 0, explanation: "True! A family tree shows relationships and how traits are inherited." }
+                ]
+            }
+        ];
+
+        // --- FIREBASE SETUP ---
+        const { initializeApp, getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, getFirestore, collection, doc, setDoc, onSnapshot, updateDoc, getDocs } = window.firebaseApp;
+
+        // --- APP LOGIC ---
+
+        function App() {
+            // Game State
+            const [user, setUser] = useState(null);
+            const [playerName, setPlayerName] = useState("");
+            const [gameState, setGameState] = useState("loading"); // loading, lobby, playing, finished
+            const [players, setPlayers] = useState([]);
+            
+            // Quiz State
+            const [qIdx, setQIdx] = useState(0);
+            const [sIdx, setSIdx] = useState(0); // Stage Index
+            const [score, setScore] = useState(0);
+            const [streak, setStreak] = useState(0);
+            
+            // Power Up State
+            const [hasPowerUp, setHasPowerUp] = useState(false);
+            const [powerUpType, setPowerUpType] = useState(null); // 'freeze', 'blur', 'shake'
+            const [feedback, setFeedback] = useState(null);
+            
+            // Interaction State
+            const [textInput, setTextInput] = useState("");
+            
+            // Attack State (Being Attacked)
+            const [activeEffect, setActiveEffect] = useState(null); // null, 'freeze', 'blur', 'shake'
+            const [attackedBy, setAttackedBy] = useState("");
+            
+            // Refs
+            const dbRef = useRef(null);
+            const appId = typeof __app_id !== 'undefined' ? __app_id : 'p5-science-battle-v1';
+
+            // --- 1. INITIALIZE FIREBASE ---
+            useEffect(() => {
+                const initAuth = async () => {
+                    try {
+                        const firebaseConfig = JSON.parse(__firebase_config);
+                        const app = initializeApp(firebaseConfig);
+                        const auth = getAuth(app);
+                        dbRef.current = getFirestore(app);
+
+                        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                            await signInWithCustomToken(auth, __initial_auth_token);
+                        } else {
+                            await signInAnonymously(auth);
+                        }
+
+                        onAuthStateChanged(auth, (u) => {
+                            if (u) {
+                                setUser(u);
+                                setGameState("lobby");
+                            }
+                        });
+                    } catch (err) {
+                        console.error("Firebase Init Error:", err);
+                        setGameState("lobby"); 
+                    }
+                };
+                initAuth();
+            }, []);
+
+            // --- 2. LISTEN FOR PLAYERS & ATTACKS ---
+            useEffect(() => {
+                if (!user || !dbRef.current) return;
+
+                const playersRef = collection(dbRef.current, 'artifacts', appId, 'public', 'data', 'players');
+                
+                const unsubscribe = onSnapshot(playersRef, (snapshot) => {
+                    const playerList = [];
+                    snapshot.forEach(doc => {
+                        const data = doc.data();
+                        playerList.push({ id: doc.id, ...data });
+                        
+                        // Check if *I* am under attack
+                        if (doc.id === user.uid) {
+                            if (data.attackEndTime && data.attackEndTime > Date.now()) {
+                                setActiveEffect(data.attackType);
+                                setAttackedBy(data.attackBy || "Rival");
+                                // Auto clear effect when time is up
+                                setTimeout(() => {
+                                    setActiveEffect(null);
+                                    setAttackedBy("");
+                                }, data.attackEndTime - Date.now());
+                            } 
+                        }
+                    });
+                    // Sort by score
+                    playerList.sort((a, b) => b.score - a.score);
+                    setPlayers(playerList);
+                }, (error) => console.log("Sync error", error));
+
+                return () => unsubscribe();
+            }, [user]);
+
+            // --- ACTIONS ---
+
+            const handleJoinGame = async (e) => {
+                e.preventDefault();
+                if (!playerName.trim()) return;
+                
+                if (user && dbRef.current) {
+                    await setDoc(doc(dbRef.current, 'artifacts', appId, 'public', 'data', 'players', user.uid), {
+                        name: playerName,
+                        score: 0,
+                        attackEndTime: 0
+                    });
+                }
+                setGameState("playing");
+            };
+
+            const handleUsePowerUp = async () => {
+                if (!hasPowerUp || !user || !dbRef.current) return;
+
+                // Find a random other player to attack
+                const otherPlayers = players.filter(p => p.id !== user.uid);
+                if (otherPlayers.length > 0) {
+                    const target = otherPlayers[Math.floor(Math.random() * otherPlayers.length)];
+                    
+                    // FIXED DURATION: All powers are 3 seconds now
+                    let duration = 3000; 
+                    
+                    await updateDoc(doc(dbRef.current, 'artifacts', appId, 'public', 'data', 'players', target.id), {
+                        attackType: powerUpType,
+                        attackEndTime: Date.now() + duration,
+                        attackBy: playerName
+                    });
+                    
+                    setHasPowerUp(false);
+                    setPowerUpType(null);
+                    setStreak(0); // Reset streak after use
+                    
+                    let actionVerb = "attacked";
+                    if(powerUpType === 'freeze') actionVerb = "froze";
+                    if(powerUpType === 'blur') actionVerb = "fogged";
+                    if(powerUpType === 'shake') actionVerb = "shook";
+                    
+                    // Cute toast notification instead of alert
+                    const toast = document.createElement("div");
+                    toast.className = "fixed top-4 left-1/2 transform -translate-x-1/2 bg-yellow-400 text-yellow-900 px-6 py-3 rounded-full font-bold shadow-lg z-50 animate-bounce";
+                    toast.innerText = `🚀 You ${actionVerb} ${target.name}!`;
+                    document.body.appendChild(toast);
+                    setTimeout(() => toast.remove(), 2000);
+
+                } else {
+                    alert("No other players to attack yet!");
+                }
+            };
+
+            const handleAnswer = async (answer) => {
+                if (activeEffect === 'freeze') return; // Cannot answer while frozen
+
+                const currentStage = gameData[sIdx];
+                const q = currentStage.questions[qIdx];
+                const qType = q.type || "mcq";
+                let isCorrect = false;
+
+                // Check correctness
+                if (qType === "spelling") {
+                    if (answer.toLowerCase().trim() === q.ans.toLowerCase()) isCorrect = true;
+                } else {
+                    if (answer === q.ans) isCorrect = true;
+                }
+
+                if (isCorrect) {
+                    // Update Score in Firebase
+                    const points = 10 + (streak * 2); // Bonus for streaks
+                    const newScore = score + points;
+                    setScore(newScore);
+                    
+                    if (user && dbRef.current) {
+                        updateDoc(doc(dbRef.current, 'artifacts', appId, 'public', 'data', 'players', user.uid), {
+                            score: newScore
+                        });
+                    }
+
+                    // Streak Logic for Random PowerUp
+                    const newStreak = streak + 1;
+                    setStreak(newStreak);
+                    
+                    if (newStreak % 3 === 0) {
+                        const powers = ['freeze', 'blur', 'shake'];
+                        const randomPower = powers[Math.floor(Math.random() * powers.length)];
+                        setPowerUpType(randomPower);
+                        setHasPowerUp(true);
+                    }
+
+                    setFeedback({ correct: true, text: "Correct!", explanation: q.explanation });
+                } else {
+                    setStreak(0);
+                    setHasPowerUp(false);
+                    setFeedback({ correct: false, text: "Oops!", explanation: q.explanation });
+                }
+            };
+
+            const nextQuestion = () => {
+                setFeedback(null);
+                setTextInput("");
+                const currentStage = gameData[sIdx];
+                
+                if (qIdx + 1 < currentStage.questions.length) {
+                    setQIdx(qIdx + 1);
+                } else {
+                    if (sIdx + 1 < gameData.length) {
+                        setSIdx(sIdx + 1);
+                        setQIdx(0);
+                    } else {
+                        setGameState("finished");
+                    }
+                }
+            };
+
+            // --- HELPER: Power Up Info ---
+            const getPowerUpConfig = (type) => {
+                switch(type) {
+                    case 'freeze': return { name: "ICE BLAST", icon: "fa-snowflake", color: "from-cyan-400 to-blue-500", desc: "Freeze opponent for 3s!" };
+                    case 'blur': return { name: "FOG BOMB", icon: "fa-smog", color: "from-gray-400 to-gray-600", desc: "Blur screen for 3s!" };
+                    case 'shake': return { name: "QUAKE", icon: "fa-bolt", color: "from-orange-400 to-red-500", desc: "Shake screen for 3s!" };
+                    default: return { name: "POWER UP", icon: "fa-star", color: "from-yellow-400 to-orange-500" };
+                }
+            };
+
+            // --- RENDERS ---
+
+            // 1. Loading
+            if (gameState === "loading") return (
+                <div className="min-h-screen flex flex-col items-center justify-center text-green-600">
+                    <Mascots.Cellie />
+                    <div className="font-bold text-2xl mt-4 animate-pulse comic-font">Loading Science Battle...</div>
+                </div>
+            );
+
+            // 2. Lobby
+            if (gameState === "lobby") {
+                return (
+                    <div className="min-h-screen flex items-center justify-center p-4">
+                        <div className="bg-white p-8 rounded-3xl shadow-2xl max-w-md w-full text-center border-b-8 border-green-600 card-anim">
+                            <div className="flex justify-center -space-x-4 mb-4">
+                                <div className="transform scale-75"><Mascots.Cellie /></div>
+                                <div className="transform scale-75"><Mascots.RoboDoc /></div>
+                            </div>
+                            <h1 className="text-4xl font-black text-green-600 mb-2 comic-font">P5 Science</h1>
+                            <h2 className="text-2xl font-bold text-gray-700 mb-6 comic-font">Class Battle Royale</h2>
+                            <p className="text-gray-500 mb-8 font-medium">Join your classmates. Earn points. Unleash power-ups!</p>
+                            
+                            <form onSubmit={handleJoinGame} className="space-y-4">
+                                <input 
+                                    type="text" 
+                                    placeholder="Enter Your Name" 
+                                    className="w-full p-4 text-xl border-2 border-green-100 rounded-2xl focus:border-green-500 focus:outline-none text-center font-bold text-gray-700"
+                                    value={playerName}
+                                    onChange={e => setPlayerName(e.target.value)}
+                                    maxLength={12}
+                                />
+                                <button type="submit" className="w-full bg-green-500 text-white font-bold py-4 rounded-2xl hover:bg-green-600 transition shadow-lg text-xl comic-font transform active:scale-95">
+                                    JOIN BATTLE 🚀
+                                </button>
+                            </form>
+                            <div className="mt-6 text-sm text-gray-400 font-bold">
+                                {players.length} scientists in the lab
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+
+            // 3. Gameplay
+            if (gameState === "playing") {
+                const currentStage = gameData[sIdx];
+                const q = currentStage.questions[qIdx];
+                const qType = q.type || "mcq";
+                const pConfig = getPowerUpConfig(powerUpType);
+
+                return (
+                    <div className="min-h-screen flex flex-col md:flex-row relative overflow-hidden">
+                        
+                        {/* --- ATTACK EFFECTS OVERLAYS --- */}
+                        {activeEffect === 'freeze' && (
+                            <div className="absolute inset-0 z-50 frozen-overlay flex flex-col items-center justify-center text-blue-900 p-8 text-center animate-bounce">
+                                <div className="text-8xl mb-4">🥶</div>
+                                <h2 className="text-5xl font-black mb-2 comic-font text-blue-600">FROZEN!</h2>
+                                <p className="text-2xl font-bold">Attacked by <span className="text-blue-700">{attackedBy}</span></p>
+                                <p className="mt-4 text-lg font-bold animate-pulse text-blue-500">Thawing in 3s...</p>
+                            </div>
+                        )}
+
+                        {/* 2. BLUR/SHAKE CONTAINER WRAPPER */}
+                        <div className={`flex-1 flex flex-col md:flex-row w-full transition-all duration-300 
+                            ${activeEffect === 'blur' ? 'blur-screen' : ''} 
+                            ${activeEffect === 'shake' ? 'shake-screen' : ''}
+                        `}>
+                            
+                            {/* LEFT: Game Area */}
+                            <div className="flex-1 p-4 md:p-6 flex flex-col max-w-4xl mx-auto w-full">
+                                
+                                {/* Header */}
+                                <div className="flex justify-between items-center mb-4 bg-white/90 backdrop-blur p-4 rounded-2xl shadow-sm border-2 border-white">
+                                    <div className="flex items-center gap-3">
+                                        <div className={`w-12 h-12 rounded-full ${currentStage.color} flex items-center justify-center text-white text-xl font-bold shadow-md`}>
+                                            {sIdx + 1}
+                                        </div>
+                                        <div>
+                                            <span className="text-xs font-bold text-gray-400 uppercase tracking-widest">Stage</span>
+                                            <h2 className={`text-xl font-black comic-font text-${currentStage.theme}-600`}>{currentStage.name}</h2>
+                                        </div>
+                                    </div>
+                                    <div className="text-right bg-gray-100 px-4 py-2 rounded-xl">
+                                        <div className="text-2xl font-black text-gray-800">{score}</div>
+                                        <div className="text-xs font-bold text-gray-400">POINTS</div>
+                                    </div>
+                                </div>
+
+                                {/* Mascot & Streak Bar */}
+                                <div className="flex justify-between items-end px-4 mb-2">
+                                    <div className="transform translate-y-4 z-10 filter drop-shadow-lg">
+                                        {currentStage.mascot}
+                                    </div>
+                                    <div className="mb-4 bg-white px-3 py-1 rounded-full shadow text-sm font-bold text-orange-500">
+                                        Streak: {streak} 🔥
+                                    </div>
+                                </div>
+
+                                {/* Power Up Button */}
+                                {hasPowerUp && !feedback && (
+                                    <button 
+                                        onClick={handleUsePowerUp}
+                                        className={`mb-4 w-full bg-gradient-to-r ${pConfig.color} text-white font-bold py-4 rounded-2xl shadow-xl transform hover:scale-105 transition animate-pulse border-4 border-white`}
+                                    >
+                                        <div className="flex items-center justify-center gap-3">
+                                            <i className={`fa-solid ${pConfig.icon} text-2xl`}></i> 
+                                            <div className="text-left">
+                                                <div className="text-xs opacity-90 font-bold uppercase tracking-widest">Power Up Ready!</div>
+                                                <div className="text-xl font-black uppercase">DEPLOY {pConfig.name}</div>
+                                            </div>
+                                        </div>
+                                    </button>
+                                )}
+
+                                {/* Question Card */}
+                                <div className="bg-white rounded-3xl shadow-xl p-6 md:p-8 flex-grow relative border-b-8 border-gray-200">
+                                    
+                                    {/* Active Attack Warnings (Non-blocking) */}
+                                    {activeEffect === 'blur' && <div className="absolute top-0 right-0 m-4 bg-gray-600 text-white font-bold px-3 py-1 rounded-full animate-pulse shadow-lg z-20">🌫️ FOGGED by {attackedBy}</div>}
+                                    {activeEffect === 'shake' && <div className="absolute top-0 right-0 m-4 bg-red-500 text-white font-bold px-3 py-1 rounded-full animate-pulse shadow-lg z-20">⚡ SHAKEN by {attackedBy}</div>}
+
+                                    <h3 className="text-2xl md:text-3xl font-bold text-gray-800 mb-8 leading-snug comic-font">{q.q}</h3>
+
+                                    {/* Inputs */}
+                                    <div className="space-y-3">
+                                        {qType === "spelling" ? (
+                                            <div className="flex flex-col gap-4">
+                                                <input 
+                                                    type="text" 
+                                                    value={textInput} 
+                                                    onChange={e => setTextInput(e.target.value)}
+                                                    className="w-full border-4 border-gray-100 p-4 rounded-2xl text-2xl text-center font-bold text-gray-700 focus:border-blue-400 focus:outline-none"
+                                                    placeholder="Type answer here..."
+                                                    disabled={!!feedback}
+                                                />
+                                                {!feedback && <button onClick={() => handleAnswer(textInput)} className="bg-green-500 text-white font-bold py-4 rounded-2xl text-xl shadow-lg hover:bg-green-600 transition">Check Answer</button>}
+                                            </div>
+                                        ) : (
+                                            q.options.map((opt, i) => (
+                                                <button 
+                                                    key={i}
+                                                    onClick={() => !feedback && handleAnswer(qType === 'dragdrop' ? opt : i)}
+                                                    disabled={!!feedback}
+                                                    className={`w-full p-5 text-left rounded-2xl border-4 font-bold text-lg transition-all transform
+                                                        ${feedback 
+                                                            ? ( (qType !== 'dragdrop' && i === q.ans) || (qType === 'dragdrop' && opt === q.ans) ? "bg-green-100 border-green-500 text-green-800" : "bg-gray-50 border-gray-200 text-gray-400")
+                                                            : "bg-white border-gray-100 hover:border-blue-400 hover:bg-blue-50 text-gray-600 active:scale-95 shadow-sm"
+                                                        }
+                                                    `}
+                                                >
+                                                    {opt}
+                                                </button>
+                                            ))
+                                        )}
+                                    </div>
+
+                                    {/* Feedback */}
+                                    {feedback && (
+                                        <div className={`mt-6 p-6 rounded-2xl border-l-8 shadow-lg card-anim ${feedback.correct ? "bg-green-50 border-green-500" : "bg-red-50 border-red-500"}`}>
+                                            <div className="flex items-center gap-3 mb-2">
+                                                <div className={`text-3xl ${feedback.correct ? "text-green-600" : "text-red-600"}`}>
+                                                    {feedback.correct ? <i className="fa-solid fa-circle-check"></i> : <i className="fa-solid fa-circle-xmark"></i>}
+                                                </div>
+                                                <h4 className={`text-2xl font-black ${feedback.correct ? "text-green-800" : "text-red-800"}`}>
+                                                    {feedback.correct ? "Awesome!" : "Oh no!"}
+                                                </h4>
+                                            </div>
+                                            <p className="text-gray-700 text-lg font-medium leading-relaxed">{feedback.explanation}</p>
+                                            <button onClick={nextQuestion} className="mt-4 w-full bg-gray-800 hover:bg-black text-white py-3 rounded-xl font-bold text-lg shadow-lg">Next Question &rarr;</button>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* RIGHT: Leaderboard */}
+                            <div className="w-full md:w-80 bg-white/90 backdrop-blur border-l border-gray-200 p-4 overflow-y-auto">
+                                <h3 className="font-black text-gray-400 uppercase tracking-widest text-xs mb-4 text-center">Class Rankings</h3>
+                                <div className="space-y-3">
+                                    {players.map((p, i) => (
+                                        <div key={p.id} className={`flex items-center p-3 rounded-xl transition-all ${p.id === user.uid ? "bg-blue-50 border-2 border-blue-400 shadow-md transform scale-105" : "bg-white border border-gray-100 shadow-sm"}`}>
+                                            <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold mr-3 shadow-sm ${i === 0 ? "bg-yellow-400 text-white" : i === 1 ? "bg-gray-400 text-white" : i === 2 ? "bg-orange-400 text-white" : "bg-gray-200 text-gray-500"}`}>
+                                                {i + 1}
+                                            </div>
+                                            <div className="flex-grow">
+                                                <div className="font-bold text-gray-800 text-sm truncate w-28">{p.name}</div>
+                                                <div className="flex gap-1 mt-1">
+                                                    {p.attackEndTime > Date.now() && p.attackType === 'freeze' && <span className="px-2 py-0.5 bg-blue-100 text-blue-600 text-[10px] font-bold rounded-full">❄️ FROZEN</span>}
+                                                    {p.attackEndTime > Date.now() && p.attackType === 'blur' && <span className="px-2 py-0.5 bg-gray-200 text-gray-600 text-[10px] font-bold rounded-full">🌫️ FOG</span>}
+                                                    {p.attackEndTime > Date.now() && p.attackType === 'shake' && <span className="px-2 py-0.5 bg-red-100 text-red-600 text-[10px] font-bold rounded-full">⚡ QUAKE</span>}
+                                                </div>
+                                            </div>
+                                            <div className="font-black text-blue-600 text-lg">{p.score}</div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+
+            // 4. Finished (Podium)
+            if (gameState === "finished") {
+                const top3 = players.slice(0, 3);
+                return (
+                    <div className="min-h-screen bg-slate-900 flex flex-col items-center justify-center p-4 text-white text-center">
+                        <div className="mb-8 animate-bounce"><Mascots.Helix /></div>
+                        <h1 className="text-5xl font-black mb-12 text-yellow-400 comic-font tracking-wider">GAME OVER!</h1>
+                        
+                        <div className="flex items-end justify-center gap-4 mb-12">
+                            {/* 2nd Place */}
+                            {top3[1] && (
+                                <div className="flex flex-col items-center">
+                                    <div className="text-xl font-bold mb-2 text-gray-300">{top3[1].name}</div>
+                                    <div className="w-24 h-32 bg-gray-500 rounded-t-xl flex items-center justify-center text-4xl font-black border-t-4 border-gray-400 shadow-lg">2</div>
+                                    <div className="mt-2 font-bold bg-gray-800 px-3 py-1 rounded-full">{top3[1].score} pts</div>
+                                </div>
+                            )}
+                            {/* 1st Place */}
+                            {top3[0] && (
+                                <div className="flex flex-col items-center z-10 transform scale-110">
+                                    <div className="text-6xl mb-4 animate-bounce">👑</div>
+                                    <div className="text-2xl font-bold mb-2 text-yellow-300">{top3[0].name}</div>
+                                    <div className="w-32 h-48 bg-yellow-500 rounded-t-xl flex items-center justify-center text-6xl font-black text-yellow-900 border-t-4 border-yellow-300 shadow-xl shadow-yellow-500/20">1</div>
+                                    <div className="mt-2 font-bold bg-yellow-900 text-yellow-100 px-4 py-1 rounded-full">{top3[0].score} pts</div>
+                                </div>
+                            )}
+                            {/* 3rd Place */}
+                            {top3[2] && (
+                                <div className="flex flex-col items-center">
+                                    <div className="text-xl font-bold mb-2 text-orange-200">{top3[2].name}</div>
+                                    <div className="w-24 h-24 bg-orange-700 rounded-t-xl flex items-center justify-center text-4xl font-black border-t-4 border-orange-600 shadow-lg">3</div>
+                                    <div className="mt-2 font-bold bg-gray-800 px-3 py-1 rounded-full">{top3[2].score} pts</div>
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="bg-white/10 backdrop-blur p-8 rounded-3xl max-w-md w-full border border-white/20">
+                            <h3 className="text-gray-300 uppercase text-xs font-bold mb-4 tracking-widest">Your Performance</h3>
+                            <div className="text-4xl font-black mb-4 text-green-400">{score} Points</div>
+                            <button onClick={() => window.location.reload()} className="w-full bg-white text-slate-900 py-4 rounded-xl font-black text-xl hover:bg-gray-200 transition shadow-lg">Play Again 🔄</button>
+                        </div>
+                    </div>
+                );
+            }
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
